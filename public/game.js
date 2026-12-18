@@ -108,6 +108,7 @@ function makeBarrierSegment(a, b, side) {
 for (let i = 0; i < TRACK.length; i++) {
   const a = TRACK[i];
   const b = TRACK[(i + 1) % TRACK.length];
+
   makeRoadSegment(a, b);
   makeBarrierSegment(a, b, 1);
   makeBarrierSegment(a, b, -1);
@@ -283,6 +284,61 @@ let markTimer = 0;
 
 const tireMarks = [];
 
+// DRIFT SMOKE
+const smokeParticles = [];
+
+function createSmoke() {
+  for (const side of [-0.8, 0.8]) {
+    const smoke = new THREE.Mesh(
+      new THREE.SphereGeometry(0.35, 8, 8),
+      new THREE.MeshBasicMaterial({
+        color: 0xc5cbd0,
+        transparent: true,
+        opacity: 0.55,
+        depthWrite: false
+      })
+    );
+
+    const yaw = mine.rotation.y;
+
+    smoke.position.set(
+      mine.position.x + Math.cos(yaw) * side - Math.sin(yaw) * 1.2,
+      0.45,
+      mine.position.z - Math.sin(yaw) * side - Math.cos(yaw) * 1.2
+    );
+
+    smoke.userData.life = 1.1;
+    smoke.userData.initialScale = 1;
+
+    smokeParticles.push(smoke);
+    scene.add(smoke);
+  }
+}
+
+function updateSmoke(dt) {
+  for (let i = smokeParticles.length - 1; i >= 0; i--) {
+    const smoke = smokeParticles[i];
+
+    smoke.userData.life -= dt;
+    smoke.position.y += dt * 1.3;
+
+    const growth = 1 + dt * 0.9;
+    smoke.scale.multiplyScalar(growth);
+
+    smoke.material.opacity = Math.max(
+      0,
+      (smoke.userData.life / 1.1) * 0.55
+    );
+
+    if (smoke.userData.life <= 0) {
+      scene.remove(smoke);
+      smoke.geometry.dispose();
+      smoke.material.dispose();
+      smokeParticles.splice(i, 1);
+    }
+  }
+}
+
 // UI
 const ui = document.createElement("div");
 
@@ -327,6 +383,7 @@ function updateUI(state = {}) {
 
 function addOther(id, p) {
   if (id === socket.id) return;
+
   let car = others.get(id);
 
   if (!car) {
@@ -343,11 +400,14 @@ function createTireMark() {
     const mark = new THREE.Mesh(
       new THREE.BoxGeometry(0.16, 0.025, 1.3),
       new THREE.MeshBasicMaterial({
-        color: 0x151515, transparent: true, opacity: 0.65
+        color: 0x151515,
+        transparent: true,
+        opacity: 0.65
       })
     );
 
     const yaw = mine.rotation.y;
+
     mark.position.set(
       mine.position.x + Math.cos(yaw) * side - Math.sin(yaw) * 1.1,
       0.04,
@@ -407,6 +467,7 @@ socket.on("leave", id => {
 socket.on("positionCorrection", p => {
   mine.position.set(p.x, 0, p.z);
   mine.rotation.y = p.rot;
+
   velocityX = 0;
   velocityZ = 0;
   speed = 0;
@@ -431,6 +492,7 @@ socket.on("raceState", state => {
     if (raceNumber !== previousRace && !spectator) {
       mine.position.set(me.x, 0, me.z);
       mine.rotation.y = me.rot;
+
       velocityX = 0;
       velocityZ = 0;
       speed = 0;
@@ -467,6 +529,7 @@ const clock = new THREE.Clock();
 
 function loop() {
   requestAnimationFrame(loop);
+
   const dt = Math.min(clock.getDelta(), 0.04);
 
   if (racePhase === "racing" && !spectator) {
@@ -484,6 +547,7 @@ function loop() {
 
     // Ön tekerleklerin görsel dönüşü
     const wheelAngle = steeringInput * THREE.MathUtils.degToRad(35);
+
     for (const wheel of mine.userData.frontWheels) {
       wheel.rotation.y = -wheelAngle;
     }
@@ -496,6 +560,7 @@ function loop() {
     let forwardSpeed = velocityX * forwardX + velocityZ * forwardZ;
     let sideSpeed = velocityX * rightX + velocityZ * rightZ;
 
+    // HIZLANMA VE FREN
     if (accelerating) forwardSpeed += 17 * dt;
 
     if (braking) {
@@ -506,9 +571,11 @@ function loop() {
       }
     }
 
+    // SÜRTÜNME
     forwardSpeed *= Math.exp(-(accelerating || braking ? 0.10 : 0.42) * dt);
     forwardSpeed = THREE.MathUtils.clamp(forwardSpeed, -8, 25);
 
+    // DÖNÜŞ
     const speedRatio = THREE.MathUtils.clamp(Math.abs(forwardSpeed) / 25, 0, 1);
     const steeringAuthority = THREE.MathUtils.clamp(Math.abs(forwardSpeed) / 2.8, 0, 1);
     const maxTurnRate = 1.6 * (1 - 0.35 * speedRatio);
@@ -519,11 +586,13 @@ function loop() {
         steeringAuthority * directionSign * dt;
     }
 
+    // YENİ YÖN
     forwardX = Math.sin(mine.rotation.y);
     forwardZ = Math.cos(mine.rotation.y);
     rightX = Math.cos(mine.rotation.y);
     rightZ = -Math.sin(mine.rotation.y);
 
+    // DRIFT
     const drifting = Math.abs(forwardSpeed) > 7 &&
       (handbrake || (Math.abs(steeringInput) > 0.55 && speedRatio > 0.45));
 
@@ -543,17 +612,22 @@ function loop() {
 
     speed = forwardSpeed;
 
-    if (drifting && Math.abs(sideSpeed) > 1.0) {
+    // DRIFT DUMANI VE LASTİK İZLERİ
+    if (drifting && Math.abs(forwardSpeed) > 7) {
       markTimer += dt;
+
       if (markTimer > 0.09) {
         createTireMark();
+        createSmoke();
         markTimer = 0;
       }
     } else {
       markTimer = 0;
     }
 
+    // SUNUCUYA KONUM GÖNDER
     send += dt;
+
     if (send > 0.08 && socket.connected) {
       socket.emit("move", {
         x: mine.position.x,
@@ -563,6 +637,7 @@ function loop() {
       send = 0;
     }
 
+    // KAMERA
     const behind = new THREE.Vector3(
       mine.position.x - Math.sin(mine.rotation.y) * 12,
       8,
@@ -575,15 +650,20 @@ function loop() {
   } else if (spectator) {
     camera.position.lerp(new THREE.Vector3(0, 125, 0), 0.06);
     camera.lookAt(0, 0, 0);
+
     speed = 0;
     velocityX = 0;
     velocityZ = 0;
 
   } else {
     speed = 0;
+
     camera.position.lerp(new THREE.Vector3(-70, 35, -55), 0.04);
     camera.lookAt(0, 0, 0);
   }
+
+  // DUMAN PARÇACIKLARINI GÜNCELLE
+  updateSmoke(dt);
 
   updateUI();
   renderer.render(scene, camera);
