@@ -15,6 +15,32 @@ const TOTAL_LAPS = 3;
 const COUNTDOWN = 5000;
 const WAIT_TIME = 10000;
 
+// Pist merkezi noktaları.
+// game.js ile aynı sırada olmalı.
+const TRACK = [
+  [-70, 0],
+  [-66, -24],
+  [-52, -42],
+  [-32, -48],
+  [-12, -42],
+  [2, -28],
+  [22, -38],
+  [43, -45],
+  [62, -32],
+  [70, -10],
+  [65, 12],
+  [72, 32],
+  [54, 46],
+  [32, 48],
+  [15, 36],
+  [-2, 48],
+  [-25, 48],
+  [-48, 38],
+  [-65, 20]
+];
+
+const ROAD_LIMIT = 13;
+
 let phase = "waiting";
 let raceNumber = 0;
 let winner = null;
@@ -39,10 +65,49 @@ function sendRaceState() {
   });
 }
 
+// Mesafe: nokta ile çizgi segmenti
+function distanceToSegment(px, pz, ax, az, bx, bz) {
+  const dx = bx - ax;
+  const dz = bz - az;
+
+  const lengthSquared = dx * dx + dz * dz;
+
+  if (lengthSquared === 0) {
+    return Math.hypot(px - ax, pz - az);
+  }
+
+  let t = ((px - ax) * dx + (pz - az) * dz) / lengthSquared;
+  t = Math.max(0, Math.min(1, t));
+
+  const closestX = ax + t * dx;
+  const closestZ = az + t * dz;
+
+  return Math.hypot(px - closestX, pz - closestZ);
+}
+
+function isOnTrack(x, z) {
+  let minimum = Infinity;
+
+  for (let i = 0; i < TRACK.length; i++) {
+    const a = TRACK[i];
+    const b = TRACK[(i + 1) % TRACK.length];
+
+    const distance = distanceToSegment(
+      x, z,
+      a[0], a[1],
+      b[0], b[1]
+    );
+
+    minimum = Math.min(minimum, distance);
+  }
+
+  return minimum <= ROAD_LIMIT;
+}
+
 function spawnPlayer(player, index) {
-  player.x = -38;
-  player.z = -5 + index * 2;
-  player.rot = Math.PI / 2;
+  player.x = -70;
+  player.z = -4 + (index % 7) * 2;
+  player.rot = -0.16;
   player.laps = 0;
   player.checkpoint = 0;
   player.spectator = false;
@@ -109,20 +174,32 @@ function finishRace(id) {
   }, WAIT_TIME);
 }
 
-function checkLap(player, oldX, oldZ, x, z) {
-  if (player.checkpoint === 0 && z > 12) {
-    player.checkpoint = 1;
-  } else if (player.checkpoint === 1 && x > 12) {
-    player.checkpoint = 2;
-  } else if (player.checkpoint === 2 && z < -12) {
-    player.checkpoint = 3;
-  } else if (
-    player.checkpoint === 3 &&
-    oldX > -34 &&
-    x <= -34 &&
-    z > -12 &&
-    z < 12
-  ) {
+// Sırayla geçilmesi gereken kontrol noktaları
+function checkCheckpoint(player, x, z) {
+  if (player.checkpoint < TRACK.length - 1) {
+    const target = TRACK[player.checkpoint + 1];
+
+    const distance = Math.hypot(
+      x - target[0],
+      z - target[1]
+    );
+
+    if (distance < 13) {
+      player.checkpoint++;
+    }
+
+    return false;
+  }
+
+  // Son kontrol noktasından sonra başlangıca dön.
+  const start = TRACK[0];
+
+  const distance = Math.hypot(
+    x - start[0],
+    z - start[1]
+  );
+
+  if (distance < 9) {
     player.laps++;
     player.checkpoint = 0;
 
@@ -136,15 +213,14 @@ function checkLap(player, oldX, oldZ, x, z) {
 }
 
 io.on("connection", socket => {
-  // Aynı bağlantı kimliği varsa tekrar ekleme.
   if (players[socket.id]) return;
 
   const joiningDuringRace = phase === "racing";
 
   const player = {
-    x: 0,
-    z: 0,
-    rot: 0,
+    x: -70,
+    z: -4,
+    rot: -0.16,
     color: Math.floor(Math.random() * 0xffffff),
     laps: 0,
     checkpoint: 0,
@@ -161,6 +237,7 @@ io.on("connection", socket => {
   console.log("CONNECT:", socket.id, "TOTAL:", playerCount());
 
   socket.emit("players", players);
+
   socket.broadcast.emit("join", {
     id: socket.id,
     player
@@ -176,22 +253,29 @@ io.on("connection", socket => {
     const p = players[socket.id];
 
     if (!p || phase !== "racing" || p.spectator || p.finished) return;
-
     if (!data) return;
 
     const { x, z, rot } = data;
 
     if (![x, z, rot].every(Number.isFinite)) return;
-    if (Math.abs(x) > 55 || Math.abs(z) > 45) return;
 
-    const oldX = p.x;
-    const oldZ = p.z;
+    if (Math.abs(x) > 110 || Math.abs(z) > 90) return;
+
+    // Pist dışına çıkmayı engelle.
+    if (!isOnTrack(x, z)) {
+      socket.emit("positionCorrection", {
+        x: p.x,
+        z: p.z,
+        rot: p.rot
+      });
+      return;
+    }
 
     p.x = x;
     p.z = z;
     p.rot = rot;
 
-    const completed = checkLap(p, oldX, oldZ, x, z);
+    const completed = checkCheckpoint(p, x, z);
 
     socket.broadcast.emit("move", {
       id: socket.id,
