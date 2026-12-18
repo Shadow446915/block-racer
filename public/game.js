@@ -25,7 +25,6 @@ function block(w, h, d, color, x, y, z) {
     new THREE.BoxGeometry(w, h, d),
     new THREE.MeshLambertMaterial({ color })
   );
-
   mesh.position.set(x, y, z);
   scene.add(mesh);
   return mesh;
@@ -34,27 +33,13 @@ function block(w, h, d, color, x, y, z) {
 // WORLD
 block(230, 1, 190, 0x4d9b43, 0, -0.7, 0);
 
-// TRACK: server.js ile aynı koordinatlar
+// TRACK
 const TRACK = [
-  [-70, 0],
-  [-66, -24],
-  [-52, -42],
-  [-32, -48],
-  [-12, -42],
-  [2, -28],
-  [22, -38],
-  [43, -45],
-  [62, -32],
-  [70, -10],
-  [65, 12],
-  [72, 32],
-  [54, 46],
-  [32, 48],
-  [15, 36],
-  [-2, 48],
-  [-25, 48],
-  [-48, 38],
-  [-65, 20]
+  [-70, 0], [-66, -24], [-52, -42], [-32, -48],
+  [-12, -42], [2, -28], [22, -38], [43, -45],
+  [62, -32], [70, -10], [65, 12], [72, 32],
+  [54, 46], [32, 48], [15, 36], [-2, 48],
+  [-25, 48], [-48, 38], [-65, 20]
 ];
 
 const ROAD_WIDTH = 18;
@@ -69,16 +54,10 @@ function makeRoadSegment(a, b) {
     new THREE.MeshLambertMaterial({ color: 0x30343a })
   );
 
-  road.position.set(
-    (a[0] + b[0]) / 2,
-    0.02,
-    (a[1] + b[1]) / 2
-  );
-
+  road.position.set((a[0] + b[0]) / 2, 0.02, (a[1] + b[1]) / 2);
   road.rotation.y = Math.atan2(dx, dz);
   scene.add(road);
 
-  // Road center dashed line
   for (let t = 0.15; t < length - 1; t += 7) {
     const dash = new THREE.Mesh(
       new THREE.BoxGeometry(0.25, 0.04, 3),
@@ -90,7 +69,6 @@ function makeRoadSegment(a, b) {
       0.11,
       a[1] + (dz / length) * t
     );
-
     dash.rotation.y = Math.atan2(dx, dz);
     scene.add(dash);
   }
@@ -103,7 +81,6 @@ function makeBarrierSegment(a, b, side) {
 
   const nx = dz / length;
   const nz = -dx / length;
-
   const offset = (ROAD_WIDTH / 2 + 1.4) * side;
 
   const x = (a[0] + b[0]) / 2 + nx * offset;
@@ -118,7 +95,6 @@ function makeBarrierSegment(a, b, side) {
   barrier.rotation.y = Math.atan2(dx, dz);
   scene.add(barrier);
 
-  // Red-white barrier top
   const stripe = new THREE.Mesh(
     new THREE.BoxGeometry(1, 0.25, length + 1.5),
     new THREE.MeshLambertMaterial({ color: 0xe33b35 })
@@ -132,38 +108,30 @@ function makeBarrierSegment(a, b, side) {
 for (let i = 0; i < TRACK.length; i++) {
   const a = TRACK[i];
   const b = TRACK[(i + 1) % TRACK.length];
-
   makeRoadSegment(a, b);
-
   makeBarrierSegment(a, b, 1);
   makeBarrierSegment(a, b, -1);
 }
 
-// CHECKERED START LINE
+// START LINE
 for (let row = 0; row < 2; row++) {
   for (let col = 0; col < 12; col++) {
     block(
-      1.5,
-      0.08,
-      1.5,
+      1.5, 0.08, 1.5,
       (row + col) % 2 === 0 ? 0xffffff : 0x111111,
-      -78 + col * 1.5,
-      0.16,
-      -1.5 + row * 1.5
+      -78 + col * 1.5, 0.16, -1.5 + row * 1.5
     );
   }
 }
 
-// INNER FIELD DECORATIONS
+// FENCE
 function fence(x, z, w, d) {
   const postMaterial = new THREE.MeshLambertMaterial({ color: 0x555b60 });
   const railMaterial = new THREE.MeshLambertMaterial({ color: 0xe4e4e4 });
 
   const corners = [
-    [-w / 2, -d / 2],
-    [w / 2, -d / 2],
-    [w / 2, d / 2],
-    [-w / 2, d / 2]
+    [-w / 2, -d / 2], [w / 2, -d / 2],
+    [w / 2, d / 2], [-w / 2, d / 2]
   ];
 
   for (const [cx, cz] of corners) {
@@ -176,10 +144,8 @@ function fence(x, z, w, d) {
   }
 
   const sides = [
-    [0, -d / 2, w, 0.4],
-    [0, d / 2, w, 0.4],
-    [-w / 2, 0, 0.4, d],
-    [w / 2, 0, 0.4, d]
+    [0, -d / 2, w, 0.4], [0, d / 2, w, 0.4],
+    [-w / 2, 0, 0.4, d], [w / 2, 0, 0.4, d]
   ];
 
   for (const [sx, sz, sw, sd] of sides) {
@@ -196,12 +162,12 @@ function fence(x, z, w, d) {
 
 fence(0, 0, 42, 28);
 
-// CENTRAL BUILDING
+// BUILDING
 block(18, 7, 12, 0x777f88, 0, 3.5, 0);
 block(20, 1, 14, 0x343b44, 0, 7.5, 0);
 block(6, 5, 1, 0x70c9e9, 0, 3.5, 6.5);
 
-// CENTRAL PARK
+// TREES
 function tree(x, z, scale = 1) {
   block(1.3 * scale, 4 * scale, 1.3 * scale, 0x79502d, x, 2 * scale, z);
   block(4.5 * scale, 4.5 * scale, 4.5 * scale, 0x218344, x, 5 * scale, z);
@@ -211,11 +177,9 @@ function tree(x, z, scale = 1) {
 for (const [x, z] of [
   [-16, -8], [-16, 8], [16, -8], [16, 8],
   [-9, -16], [9, -16], [-9, 16], [9, 16]
-]) {
-  tree(x, z, 0.9);
-}
+]) tree(x, z, 0.9);
 
-// CENTRAL GRANDSTAND
+// GRANDSTAND
 function grandstand(x, z, rotation = 0) {
   const stand = new THREE.Group();
 
@@ -226,7 +190,6 @@ function grandstand(x, z, rotation = 0) {
         color: [0xff3030, 0xffffff, 0x2563eb][i % 3]
       })
     );
-
     seat.position.set(0, i * 1.1, i * 1.5);
     stand.add(seat);
   }
@@ -239,7 +202,7 @@ function grandstand(x, z, rotation = 0) {
 grandstand(0, -17);
 grandstand(0, 17, Math.PI);
 
-// OUTSIDE DECORATIONS
+// OUTSIDE TREES
 for (let x = -100; x <= 100; x += 15) {
   tree(x, -85);
   tree(x, 85);
@@ -254,31 +217,19 @@ function makeCar(color = 0x20c997) {
   const dark = new THREE.MeshStandardMaterial({ color: 0x20242a });
   const rim = new THREE.MeshStandardMaterial({ color: 0xbfc6cc });
 
-  const body = new THREE.Mesh(
-    new THREE.BoxGeometry(2.1, 0.65, 3.8),
-    paint
-  );
+  const body = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.65, 3.8), paint);
   body.position.y = 0.75;
   car.add(body);
 
-  const hood = new THREE.Mesh(
-    new THREE.BoxGeometry(1.95, 0.18, 1.05),
-    paint
-  );
+  const hood = new THREE.Mesh(new THREE.BoxGeometry(1.95, 0.18, 1.05), paint);
   hood.position.set(0, 1.05, 1.25);
   car.add(hood);
 
-  const cabin = new THREE.Mesh(
-    new THREE.BoxGeometry(1.55, 0.85, 1.75),
-    glass
-  );
+  const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.85, 1.75), glass);
   cabin.position.set(0, 1.48, -0.35);
   car.add(cabin);
 
-  const roof = new THREE.Mesh(
-    new THREE.BoxGeometry(1.5, 0.12, 1.5),
-    paint
-  );
+  const roof = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.12, 1.5), paint);
   roof.position.set(0, 1.94, -0.4);
   car.add(roof);
 
@@ -302,7 +253,6 @@ function makeCar(color = 0x20c997) {
       center.position.x = x > 0 ? 0.02 : -0.02;
       steeringPivot.add(center);
 
-      // Arabanın önü pozitif Z yönünde.
       if (z > 0) car.userData.frontWheels.push(steeringPivot);
     }
   }
@@ -359,15 +309,10 @@ function updateUI(state = {}) {
   if (racePhase === "waiting") {
     title = "Oyuncu bekleniyor...";
   } else if (racePhase === "countdown") {
-    const seconds = Math.max(
-      0,
-      Math.ceil((state.countdownEndsAt - Date.now()) / 1000)
-    );
+    const seconds = Math.max(0, Math.ceil((state.countdownEndsAt - Date.now()) / 1000));
     title = `YARIŞ BAŞLIYOR: ${seconds}`;
   } else if (racePhase === "racing") {
-    title = spectator
-      ? "İZLEYİCİ MODU"
-      : `YARIŞ ${raceNumber} | TUR ${myLaps}/${totalLaps}`;
+    title = spectator ? "İZLEYİCİ MODU" : `YARIŞ ${raceNumber} | TUR ${myLaps}/${totalLaps}`;
   } else if (racePhase === "intermission") {
     title = winner === socket.id ? "KAZANDIN!" : "YARIŞ BİTTİ!";
   }
@@ -382,7 +327,6 @@ function updateUI(state = {}) {
 
 function addOther(id, p) {
   if (id === socket.id) return;
-
   let car = others.get(id);
 
   if (!car) {
@@ -399,14 +343,11 @@ function createTireMark() {
     const mark = new THREE.Mesh(
       new THREE.BoxGeometry(0.16, 0.025, 1.3),
       new THREE.MeshBasicMaterial({
-        color: 0x151515,
-        transparent: true,
-        opacity: 0.65
+        color: 0x151515, transparent: true, opacity: 0.65
       })
     );
 
     const yaw = mine.rotation.y;
-
     mark.position.set(
       mine.position.x + Math.cos(yaw) * side - Math.sin(yaw) * 1.1,
       0.04,
@@ -442,17 +383,13 @@ socket.on("players", list => {
     scene.remove(car);
     others.delete(id);
   }
-
   Object.entries(list).forEach(([id, p]) => addOther(id, p));
 });
 
-socket.on("join", ({ id, player }) => {
-  addOther(id, player);
-});
+socket.on("join", ({ id, player }) => addOther(id, player));
 
 socket.on("move", p => {
   const car = others.get(p.id);
-
   if (car) {
     car.position.set(p.x, 0, p.z);
     car.rotation.y = p.rot;
@@ -461,7 +398,6 @@ socket.on("move", p => {
 
 socket.on("leave", id => {
   const car = others.get(id);
-
   if (car) {
     scene.remove(car);
     others.delete(id);
@@ -471,7 +407,6 @@ socket.on("leave", id => {
 socket.on("positionCorrection", p => {
   mine.position.set(p.x, 0, p.z);
   mine.rotation.y = p.rot;
-
   velocityX = 0;
   velocityZ = 0;
   speed = 0;
@@ -496,7 +431,6 @@ socket.on("raceState", state => {
     if (raceNumber !== previousRace && !spectator) {
       mine.position.set(me.x, 0, me.z);
       mine.rotation.y = me.rot;
-
       velocityX = 0;
       velocityZ = 0;
       speed = 0;
@@ -533,29 +467,27 @@ const clock = new THREE.Clock();
 
 function loop() {
   requestAnimationFrame(loop);
-
   const dt = Math.min(clock.getDelta(), 0.04);
 
   if (racePhase === "racing" && !spectator) {
     const accelerating = keys.w || keys.arrowup;
     const braking = keys.s || keys.arrowdown;
 
+    // SAĞ VE SOL KONTROLÜ
     const turn =
-      (keys.a || keys.arrowleft ? 1 : 0) -
-      (keys.d || keys.arrowright ? 1 : 0);
+      (keys.d || keys.arrowright ? 1 : 0) -
+      (keys.a || keys.arrowleft ? 1 : 0);
 
     const handbrake = keys.space;
 
-    // Direksiyon yumuşak şekilde döner.
     steeringInput = THREE.MathUtils.damp(steeringInput, turn, 8.5, dt);
 
-    // Ön tekerleklerin görsel dönüşü.
+    // Ön tekerleklerin görsel dönüşü
     const wheelAngle = steeringInput * THREE.MathUtils.degToRad(35);
     for (const wheel of mine.userData.frontWheels) {
       wheel.rotation.y = -wheelAngle;
     }
 
-    // Arabanın ön yönü pozitif Z.
     let forwardX = Math.sin(mine.rotation.y);
     let forwardZ = Math.cos(mine.rotation.y);
     let rightX = Math.cos(mine.rotation.y);
@@ -564,7 +496,6 @@ function loop() {
     let forwardSpeed = velocityX * forwardX + velocityZ * forwardZ;
     let sideSpeed = velocityX * rightX + velocityZ * rightZ;
 
-    // Hızlanma ve frenleme.
     if (accelerating) forwardSpeed += 17 * dt;
 
     if (braking) {
@@ -575,11 +506,9 @@ function loop() {
       }
     }
 
-    // Sürtünme.
     forwardSpeed *= Math.exp(-(accelerating || braking ? 0.10 : 0.42) * dt);
     forwardSpeed = THREE.MathUtils.clamp(forwardSpeed, -8, 25);
 
-    // Hıza göre dönüş kontrolü.
     const speedRatio = THREE.MathUtils.clamp(Math.abs(forwardSpeed) / 25, 0, 1);
     const steeringAuthority = THREE.MathUtils.clamp(Math.abs(forwardSpeed) / 2.8, 0, 1);
     const maxTurnRate = 1.6 * (1 - 0.35 * speedRatio);
@@ -590,13 +519,11 @@ function loop() {
         steeringAuthority * directionSign * dt;
     }
 
-    // Dönüşten sonra yönleri güncelle.
     forwardX = Math.sin(mine.rotation.y);
     forwardZ = Math.cos(mine.rotation.y);
     rightX = Math.cos(mine.rotation.y);
     rightZ = -Math.sin(mine.rotation.y);
 
-    // Drift ve lastik tutuşu.
     const drifting = Math.abs(forwardSpeed) > 7 &&
       (handbrake || (Math.abs(steeringInput) > 0.55 && speedRatio > 0.45));
 
@@ -626,7 +553,6 @@ function loop() {
       markTimer = 0;
     }
 
-    // Sunucuya konum gönder.
     send += dt;
     if (send > 0.08 && socket.connected) {
       socket.emit("move", {
@@ -637,7 +563,6 @@ function loop() {
       send = 0;
     }
 
-    // Kamera arabanın arkasında kalır.
     const behind = new THREE.Vector3(
       mine.position.x - Math.sin(mine.rotation.y) * 12,
       8,
@@ -650,14 +575,12 @@ function loop() {
   } else if (spectator) {
     camera.position.lerp(new THREE.Vector3(0, 125, 0), 0.06);
     camera.lookAt(0, 0, 0);
-
     speed = 0;
     velocityX = 0;
     velocityZ = 0;
 
   } else {
     speed = 0;
-
     camera.position.lerp(new THREE.Vector3(-70, 35, -55), 0.04);
     camera.lookAt(0, 0, 0);
   }
