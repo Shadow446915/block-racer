@@ -12,24 +12,18 @@ app.use(express.static("public"));
 const players = {};
 
 const TOTAL_LAPS = 3;
+const COUNTDOWN = 5000;
 const WAIT_TIME = 10000;
-const START_DELAY = 3000;
 
 let phase = "waiting";
 let raceNumber = 0;
 let winner = null;
-let raceStartedAt = 0;
 let nextRaceAt = 0;
+let countdownEndsAt = 0;
+let raceTimer = null;
 
-function spawnPlayer(player, index) {
-  player.x = -29;
-  player.z = -5 - index * 2.5;
-  player.rot = Math.PI / 2;
-  player.laps = 0;
-  player.checkpoint = 0;
-  player.spectator = false;
-  player.finished = false;
-  player.previousX = player.x;
+function playerCount() {
+  return Object.keys(players).length;
 }
 
 function sendRaceState() {
@@ -38,25 +32,54 @@ function sendRaceState() {
     raceNumber,
     winner,
     totalLaps: TOTAL_LAPS,
+    playerCount: playerCount(),
     nextRaceAt,
-    raceStartedAt,
+    countdownEndsAt,
     players
   });
 }
 
+function spawnPlayer(player, index) {
+  player.x = -38;
+  player.z = -5 + index * 2;
+  player.rot = Math.PI / 2;
+  player.laps = 0;
+  player.checkpoint = 0;
+  player.spectator = false;
+  player.finished = false;
+}
+
+function scheduleRace() {
+  if (phase !== "waiting" || playerCount() === 0) return;
+
+  phase = "countdown";
+  countdownEndsAt = Date.now() + COUNTDOWN;
+
+  sendRaceState();
+  clearTimeout(raceTimer);
+
+  raceTimer = setTimeout(() => {
+    if (phase === "countdown" && playerCount() > 0) {
+      startRace();
+    } else {
+      phase = "waiting";
+      sendRaceState();
+    }
+  }, COUNTDOWN);
+}
+
 function startRace() {
-  if (Object.keys(players).length === 0) {
+  if (playerCount() === 0) {
     phase = "waiting";
-    nextRaceAt = Date.now() + START_DELAY;
-    setTimeout(startRace, START_DELAY);
+    sendRaceState();
     return;
   }
 
   phase = "racing";
   raceNumber++;
   winner = null;
-  raceStartedAt = Date.now();
   nextRaceAt = 0;
+  countdownEndsAt = 0;
 
   Object.values(players).forEach((player, index) => {
     spawnPlayer(player, index);
@@ -73,13 +96,20 @@ function finishRace(id) {
   nextRaceAt = Date.now() + WAIT_TIME;
 
   sendRaceState();
+  clearTimeout(raceTimer);
 
-  setTimeout(startRace, WAIT_TIME);
+  raceTimer = setTimeout(() => {
+    if (playerCount() > 0) {
+      startRace();
+    } else {
+      phase = "waiting";
+      winner = null;
+      sendRaceState();
+    }
+  }, WAIT_TIME);
 }
 
-// Check race progress
 function checkLap(player, oldX, oldZ, x, z) {
-  // Checkpoints around the oval track
   if (player.checkpoint === 0 && z > 12) {
     player.checkpoint = 1;
   } else if (player.checkpoint === 1 && x > 12) {
@@ -88,8 +118,8 @@ function checkLap(player, oldX, oldZ, x, z) {
     player.checkpoint = 3;
   } else if (
     player.checkpoint === 3 &&
-    oldX < -22 &&
-    x >= -22 &&
+    oldX > -34 &&
+    x <= -34 &&
     z > -12 &&
     z < 12
   ) {
@@ -106,6 +136,9 @@ function checkLap(player, oldX, oldZ, x, z) {
 }
 
 io.on("connection", socket => {
+  // Aynı bağlantı kimliği varsa tekrar ekleme.
+  if (players[socket.id]) return;
+
   const joiningDuringRace = phase === "racing";
 
   const player = {
@@ -116,16 +149,16 @@ io.on("connection", socket => {
     laps: 0,
     checkpoint: 0,
     spectator: joiningDuringRace,
-    finished: false,
-    previousX: 0,
-    previousZ: 0
+    finished: false
   };
 
   players[socket.id] = player;
 
   if (!joiningDuringRace && phase !== "intermission") {
-    spawnPlayer(player, Object.keys(players).length - 1);
+    spawnPlayer(player, playerCount() - 1);
   }
+
+  console.log("CONNECT:", socket.id, "TOTAL:", playerCount());
 
   socket.emit("players", players);
   socket.broadcast.emit("join", {
@@ -135,15 +168,21 @@ io.on("connection", socket => {
 
   sendRaceState();
 
+  if (phase === "waiting") {
+    scheduleRace();
+  }
+
   socket.on("move", data => {
     const p = players[socket.id];
 
     if (!p || phase !== "racing" || p.spectator || p.finished) return;
 
+    if (!data) return;
+
     const { x, z, rot } = data;
 
     if (![x, z, rot].every(Number.isFinite)) return;
-    if (Math.abs(x) > 40 || Math.abs(z) > 40) return;
+    if (Math.abs(x) > 55 || Math.abs(z) > 45) return;
 
     const oldX = p.x;
     const oldZ = p.z;
@@ -171,24 +210,25 @@ io.on("connection", socket => {
   socket.on("disconnect", () => {
     delete players[socket.id];
 
-    io.emit("leave", socket.id);
-    sendRaceState();
+    console.log("DISCONNECT:", socket.id, "TOTAL:", playerCount());
 
-    // If nobody is playing, wait for the next player
-    if (Object.keys(players).length === 0) {
+    io.emit("leave", socket.id);
+
+    if (playerCount() === 0) {
+      clearTimeout(raceTimer);
       phase = "waiting";
       winner = null;
-      nextRaceAt = Date.now() + START_DELAY;
+      nextRaceAt = 0;
+      countdownEndsAt = 0;
     }
+
+    sendRaceState();
   });
 });
 
-// Start the first race automatically
-setTimeout(startRace, START_DELAY);
-
-// Keep clients updated
 setInterval(sendRaceState, 500);
 
 server.listen(process.env.PORT || 3000, () => {
   console.log("Block Racer running");
 });
+
