@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Block Racer</title>
+  <style>
+    *{box-sizing:border-box}body{margin:0;overflow:hidden;background:#8ed0ed;font-family:Arial;color:white}
+    #hud{position:fixed;top:14px;left:16px;padding:10px 14px;background:#17232ddd;border-radius:9px}
+    #hud b{color:#78f0b1}#help{position:fixed;bottom:14px;left:50%;transform:translateX(-50%);padding:9px 14px;background:#17232ddd;border-radius:9px;font-size:13px;white-space:nowrap}
+  </style>
+</head>
+<body>
+  <div id="hud"><b>BLOCK RACER</b><br><span id="status">Bağlanıyor...</span> · <span id="count">1 oyuncu</span></div>
+  <div id="help">WASD / Ok tuşları: Sürüş</div>
+  <script src="/socket.io/socket.io.js"></script>
+  <script type="module" src="game.js"></script>
+</body>
+</html>
