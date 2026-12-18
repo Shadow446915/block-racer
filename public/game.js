@@ -25,7 +25,6 @@ function block(w, h, d, color, x, y, z) {
     new THREE.BoxGeometry(w, h, d),
     new THREE.MeshLambertMaterial({ color })
   );
-
   mesh.position.set(x, y, z);
   scene.add(mesh);
   return mesh;
@@ -34,7 +33,7 @@ function block(w, h, d, color, x, y, z) {
 // WORLD
 block(230, 1, 190, 0x4d9b43, 0, -0.7, 0);
 
-// TRACK: server.js ile aynı koordinatlar
+// TRACK
 const TRACK = [
   [-70, 0],
   [-66, -24],
@@ -78,7 +77,6 @@ function makeRoadSegment(a, b) {
   road.rotation.y = Math.atan2(dx, dz);
   scene.add(road);
 
-  // Road center dashed line
   for (let t = 0.15; t < length - 1; t += 7) {
     const dash = new THREE.Mesh(
       new THREE.BoxGeometry(0.25, 0.04, 3),
@@ -118,7 +116,6 @@ function makeBarrierSegment(a, b, side) {
   barrier.rotation.y = Math.atan2(dx, dz);
   scene.add(barrier);
 
-  // Red-white barrier top
   const stripe = new THREE.Mesh(
     new THREE.BoxGeometry(1, 0.25, length + 1.5),
     new THREE.MeshLambertMaterial({ color: 0xe33b35 })
@@ -134,7 +131,6 @@ for (let i = 0; i < TRACK.length; i++) {
   const b = TRACK[(i + 1) % TRACK.length];
 
   makeRoadSegment(a, b);
-
   makeBarrierSegment(a, b, 1);
   makeBarrierSegment(a, b, -1);
 }
@@ -154,8 +150,7 @@ for (let row = 0; row < 2; row++) {
   }
 }
 
-// INNER FIELD DECORATIONS
-// Central fenced area
+// CENTRAL FENCE
 function fence(x, z, w, d) {
   const postMaterial = new THREE.MeshLambertMaterial({ color: 0x555b60 });
   const railMaterial = new THREE.MeshLambertMaterial({ color: 0xe4e4e4 });
@@ -202,7 +197,7 @@ block(18, 7, 12, 0x777f88, 0, 3.5, 0);
 block(20, 1, 14, 0x343b44, 0, 7.5, 0);
 block(6, 5, 1, 0x70c9e9, 0, 3.5, 6.5);
 
-// CENTRAL PARK
+// TREES
 function tree(x, z, scale = 1) {
   block(1.3 * scale, 4 * scale, 1.3 * scale, 0x79502d, x, 2 * scale, z);
   block(4.5 * scale, 4.5 * scale, 4.5 * scale, 0x218344, x, 5 * scale, z);
@@ -216,7 +211,7 @@ for (const [x, z] of [
   tree(x, z, 0.9);
 }
 
-// CENTRAL GRANDSTAND
+// GRANDSTANDS
 function grandstand(x, z, rotation = 0) {
   const stand = new THREE.Group();
 
@@ -318,6 +313,7 @@ let winner = null;
 let realPlayerCount = 0;
 
 let speed = 0;
+let steeringInput = 0;
 let velocityX = 0;
 let velocityZ = 0;
 let send = 0;
@@ -467,6 +463,7 @@ socket.on("positionCorrection", p => {
   velocityX = 0;
   velocityZ = 0;
   speed = 0;
+  steeringInput = 0;
 });
 
 socket.on("raceState", state => {
@@ -491,6 +488,7 @@ socket.on("raceState", state => {
       velocityX = 0;
       velocityZ = 0;
       speed = 0;
+      steeringInput = 0;
     }
   }
 
@@ -536,80 +534,134 @@ function loop() {
 
     const handbrake = keys.space;
 
-    const forwardX = -Math.sin(mine.rotation.y);
-    const forwardZ = -Math.cos(mine.rotation.y);
-
-    if (accelerating) {
-      velocityX += forwardX * 29 * dt;
-      velocityZ += forwardZ * 29 * dt;
-    }
-
-    if (braking) {
-      velocityX -= forwardX * 19 * dt;
-      velocityZ -= forwardZ * 19 * dt;
-    }
-
-    speed = velocityX * forwardX + velocityZ * forwardZ;
-
-    const steeringStrength = THREE.MathUtils.clamp(
-      Math.abs(speed) / 12,
-      0.25,
-      1.4
+    // Smooth steering input
+    steeringInput = THREE.MathUtils.damp(
+      steeringInput,
+      turn,
+      5.5,
+      dt
     );
 
-    if (Math.abs(speed) > 0.5) {
-      mine.rotation.y +=
-        turn * 1.65 * steeringStrength * dt * Math.sign(speed);
-    }
-
-    const drifting =
-      Math.abs(speed) > 8 &&
-      (handbrake || Math.abs(turn) > 0.5);
-
-    const drag = handbrake ? 0.985 : 0.997;
-
-    velocityX *= Math.pow(drag, dt * 60);
-    velocityZ *= Math.pow(drag, dt * 60);
-
-    const currentForwardX = -Math.sin(mine.rotation.y);
-    const currentForwardZ = -Math.cos(mine.rotation.y);
-
-    const currentRightX = Math.cos(mine.rotation.y);
-    const currentRightZ = -Math.sin(mine.rotation.y);
+    // Current direction
+    let forwardX = -Math.sin(mine.rotation.y);
+    let forwardZ = -Math.cos(mine.rotation.y);
+    let rightX = Math.cos(mine.rotation.y);
+    let rightZ = -Math.sin(mine.rotation.y);
 
     let forwardSpeed =
-      velocityX * currentForwardX +
-      velocityZ * currentForwardZ;
+      velocityX * forwardX +
+      velocityZ * forwardZ;
 
     let sideSpeed =
-      velocityX * currentRightX +
-      velocityZ * currentRightZ;
+      velocityX * rightX +
+      velocityZ * rightZ;
 
-    sideSpeed *= Math.pow(drifting ? 0.985 : 0.78, dt * 60);
-
-    if (drifting && turn !== 0) {
-      sideSpeed += turn * 8 * dt * Math.sign(speed);
+    // Acceleration
+    if (accelerating) {
+      forwardSpeed += 17 * dt;
     }
 
-    forwardSpeed = THREE.MathUtils.clamp(forwardSpeed, -10, 27);
+    // Braking
+    if (braking) {
+      if (forwardSpeed > 0.4) {
+        forwardSpeed = Math.max(0, forwardSpeed - 25 * dt);
+      } else {
+        forwardSpeed -= 9 * dt;
+      }
+    }
 
+    // Natural rolling resistance
+    forwardSpeed *= Math.exp(
+      -(accelerating || braking ? 0.10 : 0.42) * dt
+    );
+
+    forwardSpeed = THREE.MathUtils.clamp(
+      forwardSpeed,
+      -8,
+      25
+    );
+
+    // Less steering at high speeds
+    const speedRatio = THREE.MathUtils.clamp(
+      Math.abs(forwardSpeed) / 25,
+      0,
+      1
+    );
+
+    const steeringAuthority = THREE.MathUtils.clamp(
+      Math.abs(forwardSpeed) / 3.5,
+      0,
+      1
+    );
+
+    const maxTurnRate = 1.05 * (1 - 0.48 * speedRatio);
+    const directionSign = forwardSpeed >= 0 ? 1 : -1;
+
+    if (steeringAuthority > 0) {
+      mine.rotation.y +=
+        steeringInput *
+        maxTurnRate *
+        steeringAuthority *
+        directionSign *
+        dt;
+    }
+
+    // Recalculate direction after turning
+    forwardX = -Math.sin(mine.rotation.y);
+    forwardZ = -Math.cos(mine.rotation.y);
+    rightX = Math.cos(mine.rotation.y);
+    rightZ = -Math.sin(mine.rotation.y);
+
+    // Drift and tyre grip
+    const drifting =
+      Math.abs(forwardSpeed) > 7 &&
+      (
+        handbrake ||
+        (Math.abs(steeringInput) > 0.55 && speedRatio > 0.45)
+      );
+
+    const lateralGrip = handbrake
+      ? 1.15
+      : drifting
+        ? 1.8
+        : 7.5;
+
+    sideSpeed *= Math.exp(-lateralGrip * dt);
+
+    // Handbrake gradually reduces speed
+    if (handbrake) {
+      forwardSpeed *= Math.exp(-1.25 * dt);
+    }
+
+    // Rebuild world velocity
     velocityX =
-      currentForwardX * forwardSpeed +
-      currentRightX * sideSpeed;
+      forwardX * forwardSpeed +
+      rightX * sideSpeed;
 
     velocityZ =
-      currentForwardZ * forwardSpeed +
-      currentRightZ * sideSpeed;
+      forwardZ * forwardSpeed +
+      rightZ * sideSpeed;
 
+    // Move car
     mine.position.x += velocityX * dt;
     mine.position.z += velocityZ * dt;
 
-    mine.position.x = THREE.MathUtils.clamp(mine.position.x, -105, 105);
-    mine.position.z = THREE.MathUtils.clamp(mine.position.z, -85, 85);
+    mine.position.x = THREE.MathUtils.clamp(
+      mine.position.x,
+      -105,
+      105
+    );
+
+    mine.position.z = THREE.MathUtils.clamp(
+      mine.position.z,
+      -85,
+      85
+    );
 
     speed = forwardSpeed;
 
-    if (drifting) {
+    // Tyre marks while drifting
+    if (drifting && Math.abs(sideSpeed) > 1.0) {
       markTimer += dt;
 
       if (markTimer > 0.09) {
@@ -620,6 +672,7 @@ function loop() {
       markTimer = 0;
     }
 
+    // Send position to server
     send += dt;
 
     if (send > 0.08 && socket.connected) {
@@ -632,6 +685,7 @@ function loop() {
       send = 0;
     }
 
+    // Follow camera
     const behind = new THREE.Vector3(
       mine.position.x + Math.sin(mine.rotation.y) * 12,
       8,
@@ -639,10 +693,18 @@ function loop() {
     );
 
     camera.position.lerp(behind, 0.1);
-    camera.lookAt(mine.position.x, 0.8, mine.position.z);
+    camera.lookAt(
+      mine.position.x,
+      0.8,
+      mine.position.z
+    );
 
   } else if (spectator) {
-    camera.position.lerp(new THREE.Vector3(0, 125, 0), 0.06);
+    camera.position.lerp(
+      new THREE.Vector3(0, 125, 0),
+      0.06
+    );
+
     camera.lookAt(0, 0, 0);
 
     speed = 0;
@@ -652,7 +714,11 @@ function loop() {
   } else {
     speed = 0;
 
-    camera.position.lerp(new THREE.Vector3(-70, 35, -55), 0.04);
+    camera.position.lerp(
+      new THREE.Vector3(-70, 35, -55),
+      0.04
+    );
+
     camera.lookAt(0, 0, 0);
   }
 
