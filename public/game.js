@@ -155,7 +155,6 @@ for (let row = 0; row < 2; row++) {
 }
 
 // INNER FIELD DECORATIONS
-// Central fenced area
 function fence(x, z, w, d) {
   const postMaterial = new THREE.MeshLambertMaterial({ color: 0x555b60 });
   const railMaterial = new THREE.MeshLambertMaterial({ color: 0xe4e4e4 });
@@ -286,7 +285,6 @@ function makeCar(color = 0x20c997) {
   const wheelGeometry = new THREE.CylinderGeometry(0.48, 0.48, 0.32, 24);
   const rimGeometry = new THREE.CylinderGeometry(0.22, 0.22, 0.34, 20);
 
-  // Each wheel gets its own pivot. The front pivots can turn left and right.
   car.userData.frontWheels = [];
 
   for (const x of [-1.08, 1.08]) {
@@ -304,7 +302,7 @@ function makeCar(color = 0x20c997) {
       center.position.x = x > 0 ? 0.02 : -0.02;
       steeringPivot.add(center);
 
-      // The front of this car model is at positive Z.
+      // Arabanın önü pozitif Z yönünde.
       if (z > 0) car.userData.frontWheels.push(steeringPivot);
     }
   }
@@ -410,9 +408,9 @@ function createTireMark() {
     const yaw = mine.rotation.y;
 
     mark.position.set(
-      mine.position.x + Math.cos(yaw) * side + Math.sin(yaw) * 1.1,
+      mine.position.x + Math.cos(yaw) * side - Math.sin(yaw) * 1.1,
       0.04,
-      mine.position.z - Math.sin(yaw) * side + Math.cos(yaw) * 1.1
+      mine.position.z - Math.sin(yaw) * side - Math.cos(yaw) * 1.1
     );
 
     mark.rotation.y = yaw;
@@ -548,25 +546,25 @@ function loop() {
 
     const handbrake = keys.space;
 
-    // Steering eases in and out instead of snapping instantly.
+    // Direksiyon yumuşak şekilde döner.
     steeringInput = THREE.MathUtils.damp(steeringInput, turn, 8.5, dt);
 
-    // Visually turn the front wheels up to 35 degrees.
+    // Ön tekerleklerin görsel dönüşü.
     const wheelAngle = steeringInput * THREE.MathUtils.degToRad(35);
     for (const wheel of mine.userData.frontWheels) {
       wheel.rotation.y = wheelAngle;
     }
 
-    // Convert world velocity into the car's local forward/right axes.
-    let forwardX = -Math.sin(mine.rotation.y);
-    let forwardZ = -Math.cos(mine.rotation.y);
+    // Arabanın ön yönü pozitif Z.
+    let forwardX = Math.sin(mine.rotation.y);
+    let forwardZ = Math.cos(mine.rotation.y);
     let rightX = Math.cos(mine.rotation.y);
     let rightZ = -Math.sin(mine.rotation.y);
 
     let forwardSpeed = velocityX * forwardX + velocityZ * forwardZ;
     let sideSpeed = velocityX * rightX + velocityZ * rightZ;
 
-    // Gradual acceleration and braking.
+    // Hızlanma ve frenleme.
     if (accelerating) forwardSpeed += 17 * dt;
 
     if (braking) {
@@ -577,35 +575,34 @@ function loop() {
       }
     }
 
-    // Rolling resistance: the car coasts instead of stopping abruptly.
+    // Sürtünme.
     forwardSpeed *= Math.exp(-(accelerating || braking ? 0.10 : 0.42) * dt);
     forwardSpeed = THREE.MathUtils.clamp(forwardSpeed, -8, 25);
 
-    // Steering becomes less sharp as speed rises.
+    // Hıza göre dönüş kontrolü.
     const speedRatio = THREE.MathUtils.clamp(Math.abs(forwardSpeed) / 25, 0, 1);
     const steeringAuthority = THREE.MathUtils.clamp(Math.abs(forwardSpeed) / 2.8, 0, 1);
     const maxTurnRate = 1.6 * (1 - 0.35 * speedRatio);
     const directionSign = forwardSpeed >= 0 ? 1 : -1;
 
     if (steeringAuthority > 0) {
-      mine.rotation.y += steeringInput * maxTurnRate *
+      mine.rotation.y -= steeringInput * maxTurnRate *
         steeringAuthority * directionSign * dt;
     }
 
-    // Update the axes after the car has turned.
-    forwardX = -Math.sin(mine.rotation.y);
-    forwardZ = -Math.cos(mine.rotation.y);
+    // Dönüşten sonra yönleri güncelle.
+    forwardX = Math.sin(mine.rotation.y);
+    forwardZ = Math.cos(mine.rotation.y);
     rightX = Math.cos(mine.rotation.y);
     rightZ = -Math.sin(mine.rotation.y);
 
-    // Strong tyre grip normally; reduced rear grip while drifting.
+    // Drift ve lastik tutuşu.
     const drifting = Math.abs(forwardSpeed) > 7 &&
       (handbrake || (Math.abs(steeringInput) > 0.55 && speedRatio > 0.45));
 
     const lateralGrip = handbrake ? 1.15 : (drifting ? 1.8 : 7.5);
     sideSpeed *= Math.exp(-lateralGrip * dt);
 
-    // Handbrake slows the car progressively.
     if (handbrake) forwardSpeed *= Math.exp(-1.25 * dt);
 
     velocityX = forwardX * forwardSpeed + rightX * sideSpeed;
@@ -629,6 +626,7 @@ function loop() {
       markTimer = 0;
     }
 
+    // Sunucuya konum gönder.
     send += dt;
     if (send > 0.08 && socket.connected) {
       socket.emit("move", {
@@ -639,10 +637,11 @@ function loop() {
       send = 0;
     }
 
+    // Kamera arabanın arkasında kalır.
     const behind = new THREE.Vector3(
-      mine.position.x + Math.sin(mine.rotation.y) * 12,
+      mine.position.x - Math.sin(mine.rotation.y) * 12,
       8,
-      mine.position.z + Math.cos(mine.rotation.y) * 12
+      mine.position.z - Math.cos(mine.rotation.y) * 12
     );
 
     camera.position.lerp(behind, 0.1);
