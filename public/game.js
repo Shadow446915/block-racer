@@ -4,11 +4,12 @@ import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.m
 const socket = io();
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x8ed0ed);
+scene.background = new THREE.Color(0x87ceeb);
+scene.fog = new THREE.Fog(0x87ceeb, 150, 330);
 
-const camera = new THREE.PerspectiveCamera(65, innerWidth / innerHeight, 0.1, 300);
+const camera = new THREE.PerspectiveCamera(65, innerWidth / innerHeight, 0.1, 500);
+
 const renderer = new THREE.WebGLRenderer({ antialias: true });
-
 renderer.setSize(innerWidth, innerHeight);
 renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
 document.body.appendChild(renderer.domElement);
@@ -16,7 +17,7 @@ document.body.appendChild(renderer.domElement);
 scene.add(new THREE.HemisphereLight(0xffffff, 0x557744, 2));
 
 const sun = new THREE.DirectionalLight(0xffffff, 2);
-sun.position.set(-20, 35, 15);
+sun.position.set(-40, 80, 30);
 scene.add(sun);
 
 function block(w, h, d, color, x, y, z) {
@@ -24,96 +25,204 @@ function block(w, h, d, color, x, y, z) {
     new THREE.BoxGeometry(w, h, d),
     new THREE.MeshLambertMaterial({ color })
   );
+
   mesh.position.set(x, y, z);
   scene.add(mesh);
   return mesh;
 }
 
-// World
-block(150, 1, 150, 0x4d9b43, 0, -0.6, 0);
+// WORLD
+block(230, 1, 190, 0x4d9b43, 0, -0.7, 0);
 
-// Oval track
-function createOval(rx, rz, color, y) {
-  const points = [];
+// TRACK: server.js ile aynı koordinatlar
+const TRACK = [
+  [-70, 0],
+  [-66, -24],
+  [-52, -42],
+  [-32, -48],
+  [-12, -42],
+  [2, -28],
+  [22, -38],
+  [43, -45],
+  [62, -32],
+  [70, -10],
+  [65, 12],
+  [72, 32],
+  [54, 46],
+  [32, 48],
+  [15, 36],
+  [-2, 48],
+  [-25, 48],
+  [-48, 38],
+  [-65, 20]
+];
 
-  for (let i = 0; i <= 100; i++) {
-    const a = i / 100 * Math.PI * 2;
-    points.push(new THREE.Vector2(-rx * Math.cos(a), rz * Math.sin(a)));
-  }
+const ROAD_WIDTH = 18;
 
-  const shape = new THREE.Shape(points);
+function makeRoadSegment(a, b) {
+  const dx = b[0] - a[0];
+  const dz = b[1] - a[1];
+  const length = Math.hypot(dx, dz);
 
-  const mesh = new THREE.Mesh(
-    new THREE.ShapeGeometry(shape, 100),
-    new THREE.MeshLambertMaterial({ color })
+  const road = new THREE.Mesh(
+    new THREE.BoxGeometry(ROAD_WIDTH, 0.12, length + 2),
+    new THREE.MeshLambertMaterial({ color: 0x30343a })
   );
 
-  mesh.rotation.x = -Math.PI / 2;
-  mesh.position.y = y;
-  scene.add(mesh);
-}
+  road.position.set(
+    (a[0] + b[0]) / 2,
+    0.02,
+    (a[1] + b[1]) / 2
+  );
 
-createOval(48, 38, 0x34383d, 0.02);
-createOval(28, 18, 0x4d9b43, 0.06);
+  road.rotation.y = Math.atan2(dx, dz);
+  scene.add(road);
 
-// Road lines
-function roadLine(rx, rz, color, width, y) {
-  for (let i = 0; i < 100; i++) {
-    const a = i / 100 * Math.PI * 2;
-    const x = -rx * Math.cos(a);
-    const z = rz * Math.sin(a);
-
-    const line = block(width, 0.04, 2, color, x, y, z);
-    line.rotation.y = Math.atan2(rx * Math.sin(a), rz * Math.cos(a));
-  }
-}
-
-roadLine(38, 28, 0xffffff, 0.22, 0.13);
-roadLine(30, 20, 0xffffff, 0.22, 0.13);
-
-// Curbs
-function curbs(rx, rz) {
-  for (let i = 0; i < 100; i++) {
-    const a = i / 100 * Math.PI * 2;
-    const x = -rx * Math.cos(a);
-    const z = rz * Math.sin(a);
-
-    const curb = block(
-      2.2, 0.25, 1.3,
-      i % 2 === 0 ? 0xff3030 : 0xffffff,
-      x, 0.2, z
+  // Road center dashed line
+  for (let t = 0.15; t < length - 1; t += 7) {
+    const dash = new THREE.Mesh(
+      new THREE.BoxGeometry(0.25, 0.04, 3),
+      new THREE.MeshBasicMaterial({ color: 0xffffff })
     );
 
-    curb.rotation.y = Math.atan2(rx * Math.sin(a), rz * Math.cos(a));
+    dash.position.set(
+      a[0] + (dx / length) * t,
+      0.11,
+      a[1] + (dz / length) * t
+    );
+
+    dash.rotation.y = Math.atan2(dx, dz);
+    scene.add(dash);
   }
 }
 
-curbs(47, 37);
-curbs(29, 19);
+function makeBarrierSegment(a, b, side) {
+  const dx = b[0] - a[0];
+  const dz = b[1] - a[1];
+  const length = Math.hypot(dx, dz);
 
-// Start line
-for (let i = 0; i < 12; i++) {
-  for (let j = 0; j < 2; j++) {
+  const nx = dz / length;
+  const nz = -dx / length;
+
+  const offset = (ROAD_WIDTH / 2 + 1.4) * side;
+
+  const x = (a[0] + b[0]) / 2 + nx * offset;
+  const z = (a[1] + b[1]) / 2 + nz * offset;
+
+  const barrier = new THREE.Mesh(
+    new THREE.BoxGeometry(0.8, 1.4, length + 1.5),
+    new THREE.MeshLambertMaterial({ color: 0xd8dce0 })
+  );
+
+  barrier.position.set(x, 0.8, z);
+  barrier.rotation.y = Math.atan2(dx, dz);
+  scene.add(barrier);
+
+  // Red-white barrier top
+  const stripe = new THREE.Mesh(
+    new THREE.BoxGeometry(1, 0.25, length + 1.5),
+    new THREE.MeshLambertMaterial({ color: 0xe33b35 })
+  );
+
+  stripe.position.set(x, 1.55, z);
+  stripe.rotation.y = Math.atan2(dx, dz);
+  scene.add(stripe);
+}
+
+for (let i = 0; i < TRACK.length; i++) {
+  const a = TRACK[i];
+  const b = TRACK[(i + 1) % TRACK.length];
+
+  makeRoadSegment(a, b);
+
+  makeBarrierSegment(a, b, 1);
+  makeBarrierSegment(a, b, -1);
+}
+
+// CHECKERED START LINE
+for (let row = 0; row < 2; row++) {
+  for (let col = 0; col < 12; col++) {
     block(
-      0.9, 0.08, 1.1,
-      (i + j) % 2 === 0 ? 0xffffff : 0x111111,
-      -38 + j * 1.1,
+      1.5,
+      0.08,
+      1.5,
+      (row + col) % 2 === 0 ? 0xffffff : 0x111111,
+      -78 + col * 1.5,
       0.16,
-      -5 + i * 0.9
+      -1.5 + row * 1.5
     );
   }
 }
 
-// Pit lane
-block(5, 0.12, 30, 0x55595d, -42, 0.08, -12);
+// INNER FIELD DECORATIONS
+// Central fenced area
+function fence(x, z, w, d) {
+  const postMaterial = new THREE.MeshLambertMaterial({ color: 0x555b60 });
+  const railMaterial = new THREE.MeshLambertMaterial({ color: 0xe4e4e4 });
 
-// Stands
+  const corners = [
+    [-w / 2, -d / 2],
+    [w / 2, -d / 2],
+    [w / 2, d / 2],
+    [-w / 2, d / 2]
+  ];
+
+  for (const [cx, cz] of corners) {
+    const post = new THREE.Mesh(
+      new THREE.BoxGeometry(0.6, 3, 0.6),
+      postMaterial
+    );
+    post.position.set(x + cx, 1.5, z + cz);
+    scene.add(post);
+  }
+
+  const sides = [
+    [0, -d / 2, w, 0.4],
+    [0, d / 2, w, 0.4],
+    [-w / 2, 0, 0.4, d],
+    [w / 2, 0, 0.4, d]
+  ];
+
+  for (const [sx, sz, sw, sd] of sides) {
+    for (const y of [1, 2]) {
+      const rail = new THREE.Mesh(
+        new THREE.BoxGeometry(sw, 0.18, sd),
+        railMaterial
+      );
+      rail.position.set(x + sx, y, z + sz);
+      scene.add(rail);
+    }
+  }
+}
+
+fence(0, 0, 42, 28);
+
+// CENTRAL BUILDING
+block(18, 7, 12, 0x777f88, 0, 3.5, 0);
+block(20, 1, 14, 0x343b44, 0, 7.5, 0);
+block(6, 5, 1, 0x70c9e9, 0, 3.5, 6.5);
+
+// CENTRAL PARK
+function tree(x, z, scale = 1) {
+  block(1.3 * scale, 4 * scale, 1.3 * scale, 0x79502d, x, 2 * scale, z);
+  block(4.5 * scale, 4.5 * scale, 4.5 * scale, 0x218344, x, 5 * scale, z);
+  block(3 * scale, 3 * scale, 3 * scale, 0x2b9b4b, x, 8 * scale, z);
+}
+
+for (const [x, z] of [
+  [-16, -8], [-16, 8], [16, -8], [16, 8],
+  [-9, -16], [9, -16], [-9, 16], [9, 16]
+]) {
+  tree(x, z, 0.9);
+}
+
+// CENTRAL GRANDSTAND
 function grandstand(x, z, rotation = 0) {
   const stand = new THREE.Group();
 
   for (let i = 0; i < 5; i++) {
     const seat = new THREE.Mesh(
-      new THREE.BoxGeometry(12, 0.8, 1.5),
+      new THREE.BoxGeometry(15, 0.8, 1.5),
       new THREE.MeshLambertMaterial({
         color: [0xff3030, 0xffffff, 0x2563eb][i % 3]
       })
@@ -128,22 +237,16 @@ function grandstand(x, z, rotation = 0) {
   scene.add(stand);
 }
 
-grandstand(0, -46);
-grandstand(0, 46, Math.PI);
+grandstand(0, -17);
+grandstand(0, 17, Math.PI);
 
-// Trees
-function tree(x, z) {
-  block(1.5, 4, 1.5, 0x79502d, x, 2, z);
-  block(5, 5, 5, 0x218344, x, 6, z);
-  block(3.5, 3.5, 3.5, 0x2b9b4b, x, 9, z);
+// OUTSIDE DECORATIONS
+for (let x = -100; x <= 100; x += 15) {
+  tree(x, -85);
+  tree(x, 85);
 }
 
-for (let x = -65; x <= 65; x += 12) {
-  tree(x, -55);
-  tree(x, 55);
-}
-
-// Car
+// CARS
 function makeCar(color = 0x20c997) {
   const car = new THREE.Group();
 
@@ -152,19 +255,31 @@ function makeCar(color = 0x20c997) {
   const dark = new THREE.MeshStandardMaterial({ color: 0x20242a });
   const rim = new THREE.MeshStandardMaterial({ color: 0xbfc6cc });
 
-  const body = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.65, 3.8), paint);
+  const body = new THREE.Mesh(
+    new THREE.BoxGeometry(2.1, 0.65, 3.8),
+    paint
+  );
   body.position.y = 0.75;
   car.add(body);
 
-  const hood = new THREE.Mesh(new THREE.BoxGeometry(1.95, 0.18, 1.05), paint);
+  const hood = new THREE.Mesh(
+    new THREE.BoxGeometry(1.95, 0.18, 1.05),
+    paint
+  );
   hood.position.set(0, 1.05, 1.25);
   car.add(hood);
 
-  const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.85, 1.75), glass);
+  const cabin = new THREE.Mesh(
+    new THREE.BoxGeometry(1.55, 0.85, 1.75),
+    glass
+  );
   cabin.position.set(0, 1.48, -0.35);
   car.add(cabin);
 
-  const roof = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.12, 1.5), paint);
+  const roof = new THREE.Mesh(
+    new THREE.BoxGeometry(1.5, 0.12, 1.5),
+    paint
+  );
   roof.position.set(0, 1.94, -0.4);
   car.add(roof);
 
@@ -190,7 +305,7 @@ function makeCar(color = 0x20c997) {
 }
 
 const mine = makeCar();
-mine.position.set(-38, 0, -5);
+mine.position.set(-70, 0, -4);
 
 const others = new Map();
 
@@ -200,9 +315,17 @@ let spectator = false;
 let myLaps = 0;
 let totalLaps = 3;
 let winner = null;
-let speed = 0;
-let send = 0;
+let realPlayerCount = 0;
 
+let speed = 0;
+let velocityX = 0;
+let velocityZ = 0;
+let send = 0;
+let markTimer = 0;
+
+const tireMarks = [];
+
+// UI
 const ui = document.createElement("div");
 
 ui.style.cssText = `
@@ -210,13 +333,13 @@ position:fixed;
 top:15px;
 left:50%;
 transform:translateX(-50%);
-background:rgba(0,0,0,0.8);
+background:rgba(0,0,0,0.85);
 color:white;
-padding:14px 25px;
+padding:15px 28px;
 border-radius:12px;
 font-family:Arial;
 text-align:center;
-min-width:250px;
+min-width:270px;
 z-index:10;
 `;
 
@@ -228,7 +351,10 @@ function updateUI(state = {}) {
   if (racePhase === "waiting") {
     title = "Oyuncu bekleniyor...";
   } else if (racePhase === "countdown") {
-    const seconds = Math.max(0, Math.ceil((state.countdownEndsAt - Date.now()) / 1000));
+    const seconds = Math.max(
+      0,
+      Math.ceil((state.countdownEndsAt - Date.now()) / 1000)
+    );
     title = `YARIŞ BAŞLIYOR: ${seconds}`;
   } else if (racePhase === "racing") {
     title = spectator
@@ -240,8 +366,9 @@ function updateUI(state = {}) {
 
   ui.innerHTML = `
     <div style="font-size:22px;font-weight:bold">${title}</div>
-    <div style="margin-top:7px">Oyuncular: ${others.size + 1}</div>
-    ${spectator ? "<div>Sonraki yarışta katılacaksın.</div>" : ""}
+    <div style="margin-top:7px">Oyuncular: ${realPlayerCount}</div>
+    <div style="margin-top:7px">Hız: ${Math.round(Math.abs(speed) * 8)} km/h</div>
+    <div style="font-size:12px;margin-top:7px">WASD: Sürüş | SPACE: Drift</div>
   `;
 }
 
@@ -259,6 +386,39 @@ function addOther(id, p) {
   car.rotation.y = p.rot || 0;
 }
 
+function createTireMark() {
+  for (const side of [-0.8, 0.8]) {
+    const mark = new THREE.Mesh(
+      new THREE.BoxGeometry(0.16, 0.025, 1.3),
+      new THREE.MeshBasicMaterial({
+        color: 0x151515,
+        transparent: true,
+        opacity: 0.65
+      })
+    );
+
+    const yaw = mine.rotation.y;
+
+    mark.position.set(
+      mine.position.x + Math.cos(yaw) * side + Math.sin(yaw) * 1.1,
+      0.04,
+      mine.position.z - Math.sin(yaw) * side + Math.cos(yaw) * 1.1
+    );
+
+    mark.rotation.y = yaw;
+    scene.add(mark);
+    tireMarks.push(mark);
+  }
+
+  while (tireMarks.length > 160) {
+    const old = tireMarks.shift();
+    scene.remove(old);
+    old.geometry.dispose();
+    old.material.dispose();
+  }
+}
+
+// SOCKET EVENTS
 socket.on("connect", () => {
   const status = document.querySelector("#status");
   if (status) status.textContent = "Bağlandı";
@@ -270,6 +430,11 @@ socket.on("disconnect", () => {
 });
 
 socket.on("players", list => {
+  for (const [id, car] of others) {
+    scene.remove(car);
+    others.delete(id);
+  }
+
   Object.entries(list).forEach(([id, p]) => addOther(id, p));
 });
 
@@ -295,6 +460,15 @@ socket.on("leave", id => {
   }
 });
 
+socket.on("positionCorrection", p => {
+  mine.position.set(p.x, 0, p.z);
+  mine.rotation.y = p.rot;
+
+  velocityX = 0;
+  velocityZ = 0;
+  speed = 0;
+});
+
 socket.on("raceState", state => {
   const previousRace = raceNumber;
 
@@ -302,6 +476,7 @@ socket.on("raceState", state => {
   raceNumber = state.raceNumber;
   winner = state.winner;
   totalLaps = state.totalLaps;
+  realPlayerCount = state.playerCount ?? 0;
 
   const me = state.players[socket.id];
 
@@ -312,7 +487,17 @@ socket.on("raceState", state => {
     if (raceNumber !== previousRace && !spectator) {
       mine.position.set(me.x, 0, me.z);
       mine.rotation.y = me.rot;
+
+      velocityX = 0;
+      velocityZ = 0;
       speed = 0;
+    }
+  }
+
+  for (const [id, car] of others) {
+    if (!state.players[id]) {
+      scene.remove(car);
+      others.delete(id);
     }
   }
 
@@ -323,6 +508,7 @@ socket.on("raceState", state => {
   updateUI(state);
 });
 
+// CONTROLS
 const keys = {};
 
 addEventListener("keydown", e => {
@@ -341,25 +527,98 @@ function loop() {
   const dt = Math.min(clock.getDelta(), 0.04);
 
   if (racePhase === "racing" && !spectator) {
-    if (keys.w || keys.arrowup) speed += 18 * dt;
-    else if (keys.s || keys.arrowdown) speed -= 12 * dt;
-    else speed *= 0.96;
-
-    speed = THREE.MathUtils.clamp(speed, -8, 23);
+    const accelerating = keys.w || keys.arrowup;
+    const braking = keys.s || keys.arrowdown;
 
     const turn =
       (keys.a || keys.arrowleft ? 1 : 0) -
       (keys.d || keys.arrowright ? 1 : 0);
 
-    if (Math.abs(speed) > 0.2) {
-      mine.rotation.y += turn * 1.8 * dt * Math.sign(speed);
+    const handbrake = keys.space;
+
+    const forwardX = -Math.sin(mine.rotation.y);
+    const forwardZ = -Math.cos(mine.rotation.y);
+
+    if (accelerating) {
+      velocityX += forwardX * 29 * dt;
+      velocityZ += forwardZ * 29 * dt;
     }
 
-    mine.position.x -= Math.sin(mine.rotation.y) * speed * dt;
-    mine.position.z -= Math.cos(mine.rotation.y) * speed * dt;
+    if (braking) {
+      velocityX -= forwardX * 19 * dt;
+      velocityZ -= forwardZ * 19 * dt;
+    }
 
-    mine.position.x = THREE.MathUtils.clamp(mine.position.x, -55, 55);
-    mine.position.z = THREE.MathUtils.clamp(mine.position.z, -45, 45);
+    speed = velocityX * forwardX + velocityZ * forwardZ;
+
+    const steeringStrength = THREE.MathUtils.clamp(
+      Math.abs(speed) / 12,
+      0.25,
+      1.4
+    );
+
+    if (Math.abs(speed) > 0.5) {
+      mine.rotation.y +=
+        turn * 1.65 * steeringStrength * dt * Math.sign(speed);
+    }
+
+    const drifting =
+      Math.abs(speed) > 8 &&
+      (handbrake || Math.abs(turn) > 0.5);
+
+    const drag = handbrake ? 0.985 : 0.997;
+
+    velocityX *= Math.pow(drag, dt * 60);
+    velocityZ *= Math.pow(drag, dt * 60);
+
+    const currentForwardX = -Math.sin(mine.rotation.y);
+    const currentForwardZ = -Math.cos(mine.rotation.y);
+
+    const currentRightX = Math.cos(mine.rotation.y);
+    const currentRightZ = -Math.sin(mine.rotation.y);
+
+    let forwardSpeed =
+      velocityX * currentForwardX +
+      velocityZ * currentForwardZ;
+
+    let sideSpeed =
+      velocityX * currentRightX +
+      velocityZ * currentRightZ;
+
+    sideSpeed *= Math.pow(drifting ? 0.985 : 0.78, dt * 60);
+
+    if (drifting && turn !== 0) {
+      sideSpeed += turn * 8 * dt * Math.sign(speed);
+    }
+
+    forwardSpeed = THREE.MathUtils.clamp(forwardSpeed, -10, 27);
+
+    velocityX =
+      currentForwardX * forwardSpeed +
+      currentRightX * sideSpeed;
+
+    velocityZ =
+      currentForwardZ * forwardSpeed +
+      currentRightZ * sideSpeed;
+
+    mine.position.x += velocityX * dt;
+    mine.position.z += velocityZ * dt;
+
+    mine.position.x = THREE.MathUtils.clamp(mine.position.x, -105, 105);
+    mine.position.z = THREE.MathUtils.clamp(mine.position.z, -85, 85);
+
+    speed = forwardSpeed;
+
+    if (drifting) {
+      markTimer += dt;
+
+      if (markTimer > 0.09) {
+        createTireMark();
+        markTimer = 0;
+      }
+    } else {
+      markTimer = 0;
+    }
 
     send += dt;
 
@@ -374,25 +633,30 @@ function loop() {
     }
 
     const behind = new THREE.Vector3(
-      mine.position.x + Math.sin(mine.rotation.y) * 9,
-      7,
-      mine.position.z + Math.cos(mine.rotation.y) * 9
+      mine.position.x + Math.sin(mine.rotation.y) * 12,
+      8,
+      mine.position.z + Math.cos(mine.rotation.y) * 12
     );
 
-    camera.position.lerp(behind, 0.12);
-    camera.lookAt(mine.position.x, 0.7, mine.position.z);
+    camera.position.lerp(behind, 0.1);
+    camera.lookAt(mine.position.x, 0.8, mine.position.z);
 
   } else if (spectator) {
-    camera.position.lerp(new THREE.Vector3(0, 85, 0), 0.06);
+    camera.position.lerp(new THREE.Vector3(0, 125, 0), 0.06);
     camera.lookAt(0, 0, 0);
+
     speed = 0;
+    velocityX = 0;
+    velocityZ = 0;
 
   } else {
     speed = 0;
-    camera.position.lerp(new THREE.Vector3(-38, 12, -23), 0.04);
+
+    camera.position.lerp(new THREE.Vector3(-70, 35, -55), 0.04);
     camera.lookAt(0, 0, 0);
   }
 
+  updateUI();
   renderer.render(scene, camera);
 }
 
