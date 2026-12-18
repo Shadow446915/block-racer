@@ -552,7 +552,7 @@ function loop() {
     // Ön tekerleklerin görsel dönüşü.
     const wheelAngle = steeringInput * THREE.MathUtils.degToRad(35);
     for (const wheel of mine.userData.frontWheels) {
-      wheel.rotation.y = wheelAngle;
+      wheel.rotation.y = -wheelAngle;
     }
 
     // Arabanın ön yönü pozitif Z.
